@@ -1,0 +1,71 @@
+#!/bin/bash
+# obsi - abre un archivo del vault en Obsidian usando rutas normales del sistema
+#
+#   obsi nota.md          abre ./nota.md
+#   obsi nota             abre ./nota.md (agrega la extension si hace falta)
+#   obsi sub/dir/nota.md  rutas relativas o absolutas, ambas sirven
+#
+# Al recibir una ruta del sistema, el autocompletado con TAB de bash funciona
+# normalmente. La ruta relativa al vault se calcula sola y se le pasa al
+# comando `obsidian open path=...`, cuya salida se descarta.
+
+set -u
+
+VAULT_ROOT="${OBSIDIAN_VAULT:-/home/simuladordefarm/Documentos/ObsidianVault}"
+
+usage() {
+    echo "uso: obsi <archivo>" >&2
+    echo "     abre el archivo en Obsidian (debe estar dentro del vault)" >&2
+    echo "     vault: $VAULT_ROOT" >&2
+}
+
+case "${1-}" in
+    "" )
+        usage
+        exit 1
+        ;;
+    -h|--help )
+        usage
+        exit 0
+        ;;
+esac
+
+if [ "$#" -gt 1 ]; then
+    echo "obsi: solo se admite un archivo a la vez" >&2
+    exit 1
+fi
+
+target="$1"
+
+# Si no existe tal cual, probar agregando .md (para poder escribir `obsi nota`)
+if [ ! -e "$target" ] && [ -e "$target.md" ]; then
+    target="$target.md"
+fi
+
+if [ ! -e "$target" ]; then
+    echo "obsi: no existe el archivo '$1'" >&2
+    exit 1
+fi
+
+if [ -d "$target" ]; then
+    echo "obsi: '$1' es un directorio, no un archivo" >&2
+    exit 1
+fi
+
+abs="$(realpath -- "$target")" || exit 1
+root="$(realpath -- "$VAULT_ROOT")" || {
+    echo "obsi: no se encuentra el vault ($VAULT_ROOT)" >&2
+    exit 1
+}
+
+if [[ "$abs" != "$root"/* ]]; then
+    echo "obsi: '$1' esta fuera del vault ($root)" >&2
+    exit 1
+fi
+
+rel="${abs#"$root"/}"
+
+# En segundo plano y desconectado de la terminal: Obsidian a veces escribe
+# errores de GPU/wayland y deja la terminal ocupada mientras la app abre.
+setsid obsidian open path="$rel" >/dev/null 2>&1 < /dev/null &
+disown 2>/dev/null
